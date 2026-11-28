@@ -1,0 +1,43 @@
+name: Deploy app to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app.zip"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip app.zip
+        run: |
+          set -euo pipefail
+          test -f app.zip || { echo "::error::app.zip not found"; exit 1; }
+          rm -rf _site && mkdir _site
+          unzip -q -o app.zip -d _site
+          if [ ! -f _site/index.html ]; then
+            d=$(dirname "$(find _site -name index.html -print -quit)")
+            cp -a "$d"/. _site/
+          fi
+          for f in index.html sw.js manifest.webmanifest icon-192.png icon-512.png; do
+            test -f "_site/$f" || { echo "::error::missing $f"; exit 1; }
+          done
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
