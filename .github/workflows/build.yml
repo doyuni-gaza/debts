@@ -6,9 +6,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "www/**"
-      - "package.json"
-      - "capacitor.config.json"
+      - "app.zip"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -17,15 +15,15 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -33,14 +31,28 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Validate web app
+      - name: Extract app.zip
         run: |
+          mkdir -p www
+          unzip -q app.zip -d www
           test -f www/index.html
           test -f www/sw.js
           test -f www/manifest.webmanifest
+
+      - name: Create Capacitor configuration
+        run: |
+          npm init -y
+          npm install @capacitor/core@6.2.1 @capacitor/android@6.2.1
+          npm install --save-dev @capacitor/cli@6.2.1
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.doyunigaza.debts",
+            "appName": "دفتر الديون",
+            "webDir": "www",
+            "androidScheme": "https"
+          }
+          EOF
 
       - name: Generate Android project
         run: |
