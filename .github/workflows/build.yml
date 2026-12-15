@@ -1,5 +1,5 @@
 
-name: Build Android APK
+name: Build Signed Android APK
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Node
@@ -31,7 +31,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Extract app.zip
+      - name: Extract application
         run: |
           mkdir -p www
           unzip -q app.zip -d www
@@ -39,7 +39,7 @@ jobs:
           test -f www/sw.js
           test -f www/manifest.webmanifest
 
-      - name: Create Capacitor configuration
+      - name: Configure Capacitor
         run: |
           npm init -y
           npm install @capacitor/core@6.2.1 @capacitor/android@6.2.1
@@ -59,16 +59,69 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/debt-release.jks
+          test -s android/app/debt-release.jks
+
+      - name: Configure release signing
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          import re
+          s, count = re.subn(
+              r'versionCode\s+\d+',
+              'versionCode ' + os.environ["BUILD_NUMBER"],
+              s,
+              count=1
+          )
+          if count != 1:
+              raise SystemExit("Could not update versionCode")
+
+          s += """
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("debt-release.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          PY
+
+      - name: Build signed release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload APK
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: daftar-alduyun-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: daftar-alduyun-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
