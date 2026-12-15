@@ -74,20 +74,25 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+
           python3 - <<'PY'
           import os
           from pathlib import Path
+          import re
 
           p = Path("android/app/build.gradle")
           s = p.read_text()
 
-          import re
           s, count = re.subn(
               r'versionCode\s+\d+',
               'versionCode ' + os.environ["BUILD_NUMBER"],
               s,
               count=1
           )
+
           if count != 1:
               raise SystemExit("Could not update versionCode")
 
@@ -109,10 +114,15 @@ jobs:
               }
           }
           """
+
           p.write_text(s)
           PY
 
       - name: Build signed release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
