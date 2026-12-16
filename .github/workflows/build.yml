@@ -4,7 +4,7 @@ name: Build Signed Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, repair/android-stability]
     paths:
       - "app.zip"
       - "android-res.zip"
@@ -40,6 +40,20 @@ jobs:
           test -f www/index.html
           test -f www/sw.js
           test -f www/manifest.webmanifest
+
+      - name: Diagnose backup and export code
+        run: |
+          echo "========== APPLICATION FILES =========="
+          find www -maxdepth 4 -type f | sort | head -200 || true
+
+          echo "========== BACKUP AND EXPORT REFERENCES =========="
+          grep -RniE 'backup|export|restore|download|نسخ احتياطي|تصدير|استعادة|احتياطي|نسخة احتياطية' www --include='*.html' --include='*.js' --include='*.json' --include='*.css' | head -300 || true
+
+          echo "========== BACKUP BUTTONS AND HANDLERS =========="
+          grep -RniE 'backup|export|restore|download|onclick|addEventListener' www --include='*.html' --include='*.js' | head -300 || true
+
+          echo "========== JAVASCRIPT FILES =========="
+          find www -type f \( -name '*.js' -o -name '*.html' \) | sort
 
       - name: Configure Capacitor
         run: |
