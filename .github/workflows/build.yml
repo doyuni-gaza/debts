@@ -1,3 +1,4 @@
+
 name: Build Signed Android APK
 
 on:
@@ -6,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "app.zip"
+      - "android-res.zip"
       - "android-res/**"
       - ".github/workflows/build.yml"
 
@@ -59,6 +61,14 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Extract Android launcher resources
+        run: |
+          set -eu
+          test -f android-res.zip
+          unzip -oq android-res.zip -d .
+          test -f android-res/mipmap-anydpi-v26/ic_launcher.xml
+          test -f android-res/mipmap-anydpi-v26/ic_launcher_round.xml
+
       - name: Apply Android launcher icons
         run: |
           set -eu
@@ -70,7 +80,6 @@ jobs:
 
           fail() { echo "::error::$1"; exit 1; }
 
-          # The 18 files that must be copied (same relative path in android-res/ and in res/)
           EXPECTED="values/ic_launcher_background.xml mipmap-anydpi-v26/ic_launcher.xml mipmap-anydpi-v26/ic_launcher_round.xml"
           for d in $DENSITIES; do
             for n in $NAMES; do
@@ -79,8 +88,6 @@ jobs:
           done
           [ "$(echo $EXPECTED | wc -w)" -eq 18 ] || fail "Internal error: expected file list is not 18 entries"
 
-          # Checks that every @mipmap/@color reference in the adaptive icon XML files resolves
-          # (argument: the folder holding the icon files: android-res before copying, res after)
           check_refs() {
             base="$1"
             refs=$(grep -ho '@[a-z]*/[A-Za-z0-9_]*' "$base/mipmap-anydpi-v26/ic_launcher.xml" "$base/mipmap-anydpi-v26/ic_launcher_round.xml" | sort -u || true)
@@ -92,36 +99,39 @@ jobs:
               case "$rtype" in
                 mipmap)
                   for d in $DENSITIES; do
-                    ls "$base/mipmap-$d/$rname".* >/dev/null 2>&1 || fail "$ref (used by the adaptive icon XML) is missing in $base/mipmap-$d"
+                    ls "$base/mipmap-$d/$rname".* >/dev/null 2>&1 || fail "$ref is missing in $base/mipmap-$d"
                   done ;;
                 color)
-                  grep -qE "name=[\"']$rname[\"']" "$base"/values*/*.xml 2>/dev/null || fail "$ref (used by the adaptive icon XML) is not defined under $base/values" ;;
+                  grep -qE "name=[\"']$rname[\"']" "$base"/values*/*.xml 2>/dev/null || fail "$ref is not defined under $base/values" ;;
                 *)
-                  fail "Unexpected resource reference $ref in the adaptive icon XML (only @mipmap and @color are shipped)" ;;
+                  fail "Unexpected resource reference $ref in the adaptive icon XML" ;;
               esac
             done
           }
 
-          # 1) Source checks (nothing is modified until every check passes)
-          [ -d "$RES" ] || fail "Android res folder not found: $RES (did Generate Android project succeed?)"
+          [ -d "$RES" ] || fail "Android res folder not found: $RES"
+
           for f in $EXPECTED; do
             [ -f "$SRC/$f" ] || fail "Missing source file: $SRC/$f"
           done
+
           for f in $(cd "$SRC" && find . -type f | sed 's|^\./||' | sort); do
             case " $EXPECTED " in
               *" $f "*) ;;
               *) echo "::warning::Ignoring $SRC/$f (not one of the 18 launcher files; not copied)" ;;
             esac
           done
+
           check_refs "$SRC"
 
-          # 2) Conflict checks against the generated Android project
           OTHER=$(grep -rlE "$COLOR_RE" "$RES" --include='*.xml' 2>/dev/null | grep -v '/values/ic_launcher_background\.xml$' || true)
-          [ -z "$OTHER" ] || fail "ic_launcher_background is already defined in another file ($(echo $OTHER)); aborting to avoid duplicate resources"
+          [ -z "$OTHER" ] || fail "ic_launcher_background is already defined in another file"
+
           if [ -f "$RES/values/ic_launcher_background.xml" ]; then
             OTHERDEF=$(grep -oE "name=[\"'][A-Za-z0-9_.]+[\"']" "$RES/values/ic_launcher_background.xml" | grep -vE "$COLOR_RE" || true)
-            [ -z "$OTHERDEF" ] || fail "values/ic_launcher_background.xml already defines other resources ($(echo $OTHERDEF)); copying would overwrite them"
+            [ -z "$OTHERDEF" ] || fail "values/ic_launcher_background.xml already defines other resources"
           fi
+
           REMOVE=""
           for f in $EXPECTED; do
             d=$(dirname "$f")
@@ -135,33 +145,36 @@ jobs:
               if [ "$eext" = "webp" ]; then
                 REMOVE="$REMOVE $existing"
               else
-                fail "Conflicting resource $existing versus $f; aborting without changes"
+                fail "Conflicting resource $existing versus $f"
               fi
             done
           done
 
-          # 3) Replace only the default launcher icons that share these names
           for r in $REMOVE; do
-            echo "Removing default icon $r (replaced by PNG with the same name)"
+            echo "Removing default icon $r"
             rm -f "$r"
           done
+
           for f in $EXPECTED; do
             mkdir -p "$RES/$(dirname "$f")"
             cp "$SRC/$f" "$RES/$f" || fail "Could not copy $SRC/$f to $RES/$f"
           done
 
-          # 4) Verify the result: all 18 files present and identical, references resolve, no duplicates
           for f in $EXPECTED; do
             [ -f "$RES/$f" ] || fail "After copy, missing file: $RES/$f"
             cmp -s "$SRC/$f" "$RES/$f" || fail "After copy, $RES/$f does not match $SRC/$f"
           done
+
           check_refs "$RES"
+
           COUNT=$(grep -rlE "$COLOR_RE" "$RES" --include='*.xml' | wc -l)
           [ "$COUNT" -eq 1 ] || fail "ic_launcher_background is defined in $COUNT files after copy"
+
           for d in "$RES"/mipmap-*; do
             DUP=$(ls "$d" | sed 's/\.[^.]*$//' | sort | uniq -d)
-            [ -z "$DUP" ] || fail "Duplicate resources in $d: $(echo $DUP)"
+            [ -z "$DUP" ] || fail "Duplicate resources in $d"
           done
+
           echo "Android launcher icons applied: 18 files verified."
 
       - name: Prepare signing key
