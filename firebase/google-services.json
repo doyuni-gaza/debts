@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "71751457523",
+    "project_id": "debit-face",
+    "storage_bucket": "debit-face.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:71751457523:android:b6faf387b3a4be563d7586",
+        "android_client_info": {
+          "package_name": "com.doyunigaza.debts"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDTssuHOoYNj7U0EJ1WiWesQKkpAWahVRY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
