@@ -1,4 +1,3 @@
-
 name: Build Signed Android APK
 
 on:
@@ -8,7 +7,6 @@ on:
     paths:
       - "app.zip"
       - "android-res/**"
-      - "android-res.zip"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -61,13 +59,6 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Extract Android launcher icon resources
-        run: |
-          set -eu
-          test -f android-res.zip
-          unzip -oq android-res.zip -d .
-          test -f android-res/values/ic_launcher_background.xml
-
       - name: Apply Android launcher icons
         run: |
           set -eu
@@ -79,6 +70,7 @@ jobs:
 
           fail() { echo "::error::$1"; exit 1; }
 
+          # The 18 files that must be copied (same relative path in android-res/ and in res/)
           EXPECTED="values/ic_launcher_background.xml mipmap-anydpi-v26/ic_launcher.xml mipmap-anydpi-v26/ic_launcher_round.xml"
           for d in $DENSITIES; do
             for n in $NAMES; do
@@ -87,6 +79,8 @@ jobs:
           done
           [ "$(echo $EXPECTED | wc -w)" -eq 18 ] || fail "Internal error: expected file list is not 18 entries"
 
+          # Checks that every @mipmap/@color reference in the adaptive icon XML files resolves
+          # (argument: the folder holding the icon files: android-res before copying, res after)
           check_refs() {
             base="$1"
             refs=$(grep -ho '@[a-z]*/[A-Za-z0-9_]*' "$base/mipmap-anydpi-v26/ic_launcher.xml" "$base/mipmap-anydpi-v26/ic_launcher_round.xml" | sort -u || true)
@@ -108,6 +102,7 @@ jobs:
             done
           }
 
+          # 1) Source checks (nothing is modified until every check passes)
           [ -d "$RES" ] || fail "Android res folder not found: $RES (did Generate Android project succeed?)"
           for f in $EXPECTED; do
             [ -f "$SRC/$f" ] || fail "Missing source file: $SRC/$f"
@@ -120,6 +115,7 @@ jobs:
           done
           check_refs "$SRC"
 
+          # 2) Conflict checks against the generated Android project
           OTHER=$(grep -rlE "$COLOR_RE" "$RES" --include='*.xml' 2>/dev/null | grep -v '/values/ic_launcher_background\.xml$' || true)
           [ -z "$OTHER" ] || fail "ic_launcher_background is already defined in another file ($(echo $OTHER)); aborting to avoid duplicate resources"
           if [ -f "$RES/values/ic_launcher_background.xml" ]; then
@@ -144,6 +140,7 @@ jobs:
             done
           done
 
+          # 3) Replace only the default launcher icons that share these names
           for r in $REMOVE; do
             echo "Removing default icon $r (replaced by PNG with the same name)"
             rm -f "$r"
@@ -153,6 +150,7 @@ jobs:
             cp "$SRC/$f" "$RES/$f" || fail "Could not copy $SRC/$f to $RES/$f"
           done
 
+          # 4) Verify the result: all 18 files present and identical, references resolve, no duplicates
           for f in $EXPECTED; do
             [ -f "$RES/$f" ] || fail "After copy, missing file: $RES/$f"
             cmp -s "$SRC/$f" "$RES/$f" || fail "After copy, $RES/$f does not match $SRC/$f"
